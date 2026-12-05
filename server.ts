@@ -3,10 +3,16 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  SUPPORTED_LANGUAGES,
-  SupportedLanguage,
+  AUTO_LANGUAGE,
   TutorRunState,
+  sanitizeLanguage,
 } from './src/shared/conceptCard.ts';
+import {
+  ENGLISH_UI,
+  UiStrings,
+  getBuiltinUiStrings,
+  hasCompleteBuiltinUi,
+} from './src/i18n/translations.ts';
 import { GeminiTutorProvider } from './server/geminiProvider.ts';
 import { TutorEngine } from './server/tutorEngine.ts';
 
@@ -17,6 +23,9 @@ const PORT = Number(process.env.PORT || 3000);
 const MAX_MESSAGE_LENGTH = 2500;
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const MAX_SESSIONS = 500;
+const MAX_UI_CACHE_ENTRIES = 100;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 240;
 
 interface StoredRun {
   state: TutorRunState;
@@ -24,7 +33,32 @@ interface StoredRun {
 }
 
 const sessions = new Map<string, StoredRun>();
-const engine = new TutorEngine(new GeminiTutorProvider());
+const uiTranslationCache = new Map<string, UiStrings>();
+const rateLimitBuckets = new Map<string, number[]>();
+const geminiProvider = new GeminiTutorProvider();
+const engine = new TutorEngine(geminiProvider);
+
+function checkRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const timestamps = (rateLimitBuckets.get(ip) || []).filter(
+    (ts) => ts > windowStart
+  );
+  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitBuckets.set(ip, timestamps);
+    return false;
+  }
+  timestamps.push(now);
+  rateLimitBuckets.set(ip, timestamps);
+  if (rateLimitBuckets.size > 1000) {
+    for (const [key, list] of rateLimitBuckets.entries()) {
+      if (list.length === 0 || list[list.length - 1] <= windowStart) {
+        rateLimitBuckets.delete(key);
+      }
+    }
+  }
+  return true;
+}
 
 function pruneSessions(): void {
   const now = Date.now();
@@ -44,36 +78,81 @@ function pruneSessions(): void {
   }
 }
 
-function parseLanguage(value: unknown): SupportedLanguage {
-  if (
-    typeof value === 'string' &&
-    SUPPORTED_LANGUAGES.includes(value as SupportedLanguage)
-  ) {
-    return value as SupportedLanguage;
-  }
-  return 'English';
-}
-
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '32kb' }));
 
-  // Basic security headers (compatible with AI Studio iframe preview)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
+  app.use('/api', (req, res, next) => {
+    const ip =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'unknown';
+    if (!checkRateLimit(ip)) {
+      res.status(429).json({
+        error: 'Too many requests. Please pause a few seconds before continuing.',
+      });
+      return;
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '64kb' }));
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  // Create a fresh tutoring run (no personal data stored)
+  // On-demand UI translation endpoint for multilingual support
+  app.post('/api/translate-ui', async (req, res) => {
+    const language = sanitizeLanguage(req.body?.language);
+    if (language === 'English' || language === AUTO_LANGUAGE) {
+      res.json({ language, strings: ENGLISH_UI, source: 'builtin' });
+      return;
+    }
+
+    if (hasCompleteBuiltinUi(language)) {
+      const builtin = getBuiltinUiStrings(language);
+      if (builtin) {
+        res.json({ language, strings: builtin, source: 'builtin' });
+        return;
+      }
+    }
+
+    const cacheKey = language.toLowerCase();
+    const cached = uiTranslationCache.get(cacheKey);
+    if (cached) {
+      res.json({ language, strings: cached, source: 'cache' });
+      return;
+    }
+
+    try {
+      const translated = await geminiProvider.translateUiBundle(language, ENGLISH_UI);
+      if (uiTranslationCache.size >= MAX_UI_CACHE_ENTRIES) {
+        const firstKey = uiTranslationCache.keys().next().value;
+        if (firstKey) uiTranslationCache.delete(firstKey);
+      }
+      uiTranslationCache.set(cacheKey, translated);
+      res.json({ language, strings: translated, source: 'ai' });
+    } catch {
+      const partialBuiltin = getBuiltinUiStrings(language);
+      res.json({
+        language,
+        strings: partialBuiltin ?? ENGLISH_UI,
+        source: 'fallback',
+      });
+    }
+  });
+
+  // Create a fresh ephemeral tutoring run (no login, no personal data stored)
   app.post('/api/runs', (req, res) => {
     pruneSessions();
-    const language = parseLanguage(req.body?.language);
+    const language = sanitizeLanguage(req.body?.language);
     const run = engine.createRun(language);
     sessions.set(run.runId, { state: run, updatedAt: Date.now() });
     res.status(201).json(run);
@@ -96,7 +175,7 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Run session not found. Please start a new run.' });
       return;
     }
-    const language = parseLanguage(req.body?.language);
+    const language = sanitizeLanguage(req.body?.language);
     const updated: TutorRunState = {
       ...entry.state,
       language,
@@ -130,7 +209,7 @@ async function startServer(): Promise<void> {
     if (req.body?.language) {
       currentState = {
         ...currentState,
-        language: parseLanguage(req.body.language),
+        language: sanitizeLanguage(req.body.language),
       };
     }
 
@@ -157,7 +236,7 @@ async function startServer(): Promise<void> {
     if (req.body?.language) {
       currentState = {
         ...currentState,
-        language: parseLanguage(req.body.language),
+        language: sanitizeLanguage(req.body.language),
       };
     }
 

@@ -2,6 +2,7 @@ import {
   SupportedLanguage,
   TutorRunState,
 } from '../shared/conceptCard';
+import type { UiStrings } from '../i18n/translations';
 
 async function parseJsonOrThrow<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => null);
@@ -61,4 +62,15 @@ export async function updateRunLanguage(
     body: JSON.stringify({ language }),
   });
   return parseJsonOrThrow<TutorRunState>(res);
+}
+
+export async function fetchTranslatedUi(
+  language: SupportedLanguage
+): Promise<{ language: string; strings: UiStrings; source: string }> {
+  const res = await fetch('/api/translate-ui', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language }),
+  });
+  return parseJsonOrThrow<{ language: string; strings: UiStrings; source: string }>(res);
 }

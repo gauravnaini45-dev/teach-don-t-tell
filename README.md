@@ -1,67 +1,100 @@
-# SocraticLab — AI Learning Companion (Teach, Don't Tell)
+# SocraticLab — AI Learning Companion ("Teach, Don't Tell")
 
-SocraticLab is a full-stack Socratic AI tutor grounded strictly in the **Binary Search Concept Card**. Instead of handing out answers immediately, it evaluates a learner's written trace, detects specific misconceptions, asks neutral clarifying questions or delivers progressive hints, and unlocks an animated visual trace and evidence-based understanding summary at the right moment.
+## Project Description
+
+SocraticLab is an interactive AI learning companion that guides learners to understand **Binary Search** through Socratic questioning rather than immediately revealing answers. Grounded exclusively in the supplied Binary Search Concept Card (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`), the application enforces a structured 3-turn tutoring loop with progressive hints, optional neutral clarification, prompt-injection and off-topic guardrails, an explicit **Show Solution** option, and an evidence-based understanding summary (`Demonstrated Understanding`, `Developing`, or `Getting Started`). Beyond the core loop, SocraticLab includes an interactive boundary scratchpad with a post-run animated Binary Search trace, a sandboxed browser Web Worker code evaluator for the 6 Concept Card test cases, and multilingual tutoring with on-demand UI translation. No login is required and no personal student data is collected or stored.
+
+---
 
 ## Technology Stack
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Motion (`motion/react`), Lucide icons
-- **Backend**: Node.js, Express (`server.ts`), Vite middleware in development
-- **Generative AI**: `@google/genai` SDK calling `gemini-4-hydrogen` exclusively from the Express backend with structured JSON (`responseSchema`)
-- **Testing**: Node built-in test runner (`node:test`) with `tsx`
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Motion (`motion/react`), Lucide Icons
+- **Backend:** Express.js on Node.js (`server.ts`), TypeScript (`tsx`)
+- **AI Provider:** Google Gemini API via `@google/genai` (server-side only; model `gemini-4-hydrogen` with structured JSON schema output)
+- **Sandboxed Code Execution:** Browser Web Worker with restricted globals and timeout guard
+- **Testing:** Node built-in test runner (`tsx --test tests/tutorEngine.test.ts`)
 
-## Setup & Running Locally
+---
 
-1. Install dependencies:
+## Setup Instructions
+
+1. **Install dependencies:**
    ```bash
    npm install
    ```
-2. Configure environment variables in `.env` (see `.env.example`):
+2. **Configure environment variables:**
+   Copy `.env.example` to `.env` and set your server-side Gemini API key:
    ```bash
    GEMINI_API_KEY="your_gemini_api_key"
    ```
-3. Start the full-stack development server (port `3000`):
+   The API key is read exclusively on the server and is never exposed to the browser.
+3. **Run in development:**
    ```bash
    npm run dev
    ```
-4. Build for production:
-   ```bash
-   npm run build
-   npm start
-   ```
-5. Run automated tests:
+   Opens on `http://localhost:3000`.
+4. **Run automated tests, typecheck, and production build:**
    ```bash
    npm test
+   npm run lint
+   npm run build
    ```
 
-## AI Architecture & Prompt Structure
+---
 
-- **Server-Only API Key**: `@google/genai` is imported and instantiated exclusively in `server/geminiProvider.ts`. The browser communicates strictly via `/api/runs/*` routes.
-- **Structured JSON Output**: Every Gemini turn enforces a typed `responseSchema` returning `classification`, `detectedMisconception`, `tutorMessage`, `summaryExplanation`, and `nextStepRecommendation`.
-- **Concept Grounding**: The system instruction embeds the Binary Search Concept Card, practice problem (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`), reference iterations, and evaluation checkpoints as the sole source of truth.
-- **Prompt-Injection Hardening**: Learner messages are isolated inside `<learner_input>` tags and pre-screened on the server so instruction-override or prompt-extraction attempts are redirected, consume a turn, never count as a hint, and never trigger `Show Solution`.
+## AI Integration & Prompt Structure
 
-## Application-Enforced Tutoring Flow
+All AI evaluation runs server-side through `server/geminiProvider.ts` using `@google/genai` with a strict JSON response schema (`RESPONSE_SCHEMA`):
 
-All turn, hint, clarification, and understanding-label rules are enforced deterministically in `server/tutorEngine.ts`:
+- **Grounding:** The system prompt embeds the exact Binary Search Concept Card (learning objective, worked trace for `[3, 8, 12, 17, 23, 31, 38, 42, 56]` target `31`, common misconceptions, and edge cases) and forbids introducing unrelated topics or claiming unshown mastery.
+- **Role Separation:** The model classifies the learner's response (`correct`, `partial`, `incorrect`, `ambiguous`, `off_topic`, `prompt_injection`, `solution_request`), identifies the specific Binary Search misconception or missing step, and drafts pedagogical text constrained to the exact action permitted by the application state machine.
+- **Deterministic Enforcement (`server/tutorEngine.ts`):** Application code—not the prompt alone—enforces turn limits, hint budgets, clarification caps, input sanitization, prompt-injection detection, and final understanding label assignment.
+- **Clearly Labelled Fallback:** If the Gemini API is unavailable or returns an error, `TutorEngine` falls back to a clearly labelled rule-based tutor (`usedFallback: true`) that preserves the exact 3-turn / 2-hint / 1-clarification flow.
 
-- **Max 3 learner turns** per run (every submission counts, including empty, off-topic, and injection attempts).
-- **Max 1 neutral clarifying question** (Turn 1 only, contains zero clues, does not lower the final understanding level, and caps remaining hints to 1).
-- **Max 2 progressive hints** (tailored to the observed misconception without revealing the final answer).
-- **Show Solution**: Supported via both the explicit **Show Solution** button and plain text requests (e.g., *"Show me the answer"*), ending the run immediately with **Getting Started**.
-- **Understanding Labels**:
-  - `Demonstrated Understanding` — Correct before receiving any hint
-  - `Developing` — Correct after receiving one or more hints
-  - `Getting Started` — Required the worked solution
-- **Start New Run**: Resets turn count, hint count, clarification state, conversation history, assessment state, and visualizer state cleanly.
+---
 
-## Stretch Capabilities Included
+## Interaction Flow & Rules
 
-- **Animated Binary Search Visualizer**: Always displays the practice array and target; offers a non-spoiler Boundary Scratchpad during active runs and unlocks a 3-step animated worked trace after completion.
-- **Sandboxed Code Lab**: Optional browser Web Worker sandbox with shadowed network globals and a 1.5-second timeout running all 6 Concept Card test cases client-side (never executing untrusted code on the server).
-- **Multilingual Tutoring**: Supports English, Hindi, Spanish, and French while preserving exact flow limits and understanding labels.
+| Rule | Application-Enforced Behavior |
+| --- | --- |
+| **Practice Problem Visibility** | Array `[3, 8, 12, 17, 23, 31, 38, 42, 56]` and target `31` remain visible on screen throughout the entire run. |
+| **Turn Budget** | Maximum **3 learner turns** per run. Every submitted message—including empty, off-topic, and prompt-injection messages—consumes a turn. No further turns are accepted after Turn 3. |
+| **Hint Budget** | Maximum **2 progressive hints** per run (capped at **1 hint** if a neutral clarifying question was used on Turn 1). Partial answers count as incorrect for flow purposes and target the missing/incorrect step without spoiling the answer. |
+| **Clarifying Question** | Maximum **1 neutral clarifying question**, permitted on Turn 1 only when essential information is missing, providing zero clues. |
+| **Off-Topic, Empty & Prompt Injection** | Receive a brief redirect back to Binary Search, consume a turn, never count as a hint, and never trigger `Show Solution`. |
+| **Show Solution** | Triggered via the **Show Solution** button or an explicit plain request (e.g., *"Show me the answer"*). Immediately reveals the worked trace, counts as the current turn, and ends the run. |
+| **Turn 3 Unsuccessful** | Automatically reveals the concise worked reference solution and ends the run. |
+| **Start New Run** | Resets turn count, hint count, clarification flag, conversation history, scratchpad state, and assessment summary cleanly. |
+
+### Understanding Summary Labels
+
+- **`Demonstrated Understanding`** — Learner arrives at a correct explanation before receiving any hint (a Turn 1 neutral clarifying question does not lower this label).
+- **`Developing`** — Learner arrives at a correct explanation after receiving 1 or more hints.
+- **`Getting Started`** — Learner requires the worked solution (either via **Show Solution** or after an unsuccessful Turn 3).
+
+No arbitrary mastery percentages are generated. Each summary includes a concise evidence-based explanation and one relevant next-step recommendation (such as trying the Concept Card extension with absent target `6` in `[1, 4, 7, 10, 13]`).
+
+---
+
+## Stretch Differentiators Included
+
+1. **Visual Explanations (`BinarySearchStage`):** Non-spoiler interactive `low`/`high` boundary scratchpad with live range-halving feedback during active turns, unlocking an animated step-by-step Binary Search trace and clickable trace table once the run completes.
+2. **Sandboxed Code Evaluation (`CodeLabView`):** Isolated browser Web Worker that tests the learner's `binarySearch(arr, target)` implementation against the exact 6 Concept Card test cases with timeout protection and blocked network/DOM globals.
+3. **Universal Multilingual Tutoring (`LanguagePicker` & `/api/translate-ui`):** Supports 48+ curated world languages across every continent, `Auto-detect` mode (automatically matching the learner's typed language or script, including Romanized text), and custom language entry with automatic RTL layout and on-demand UI translation—while keeping canonical understanding labels and flow guarantees intact.
+4. **Accessibility & Dual Theme:** Responsive Light and Dark mode with WCAG AA/AAA contrast pairs, `prefers-reduced-motion` support, `Enter` to submit (`Shift+Enter` for newline), and semantic accessibility landmarks.
+
+---
+
+## Automated Verification (`npm test`)
+
+14 automated unit tests (`tests/tutorEngine.test.ts`) verify Turn 1 mastery, partial-answer hint progression, neutral clarification vs clue-bearing clarification auto-reclassification, anti-spoiler hint guards, Turn 3 auto-solution, explicit & multilingual Show Solution requests, empty/off-topic/prompt-injection resilience, clearly labelled provider fallback, clean session resets, and RTL/language sanitization.
+
+---
 
 ## Privacy & Known Limitations
 
-- **No Personal Data**: Sessions are anonymous and ephemeral in server memory (60-minute TTL); no accounts or student records are stored.
-- **Labelled Provider Fallback**: If the Gemini API is temporarily unavailable or quota-limited, the backend activates a clearly labelled rule-based fallback and displays a transparent banner in the UI.
-- **Single-Concept Scope**: By design, SocraticLab restricts tutoring strictly to the supplied Binary Search Concept Card.
+- **Zero Personal Data & No Login:** Sessions live purely in ephemeral server memory (pruned after 1 hour) with no user accounts, cookies, or database persistence.
+- **Known Limitations:**
+  - Ephemeral in-memory runs reset if the server restarts.
+  - Code Lab executes JavaScript implementations in a browser Web Worker rather than multi-language server containers.
+  - If `GEMINI_API_KEY` is missing or rate-limited, the clearly labelled fallback evaluator uses deterministic Binary Search heuristics, which are less flexible than the LLM for unconventional phrasing or non-English explanations.

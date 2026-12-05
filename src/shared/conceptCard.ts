@@ -3,14 +3,17 @@ export type UnderstandingLabel =
   | 'Developing'
   | 'Getting Started';
 
-export type SupportedLanguage = 'English' | 'Hindi' | 'Spanish' | 'French';
+export type SupportedLanguage = string;
 
-export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
-  'English',
-  'Hindi',
-  'Spanish',
-  'French',
-];
+export {
+  AUTO_LANGUAGE,
+  WORLD_LANGUAGES,
+  sanitizeLanguage,
+  isRtlLanguage,
+  getLanguageDisplay,
+  detectBrowserLanguage,
+} from './languages.ts';
+export type { LanguageOption } from './languages.ts';
 
 export type TutorMessageKind =
   | 'learner'
