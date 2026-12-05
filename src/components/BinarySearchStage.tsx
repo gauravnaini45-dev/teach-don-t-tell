@@ -157,8 +157,8 @@ export function BinarySearchStage({
           </span>
         </div>
 
-        <div dir="ltr" className="overflow-x-auto pb-2 thin-scrollbar">
-          <div className="grid grid-cols-9 gap-2 min-w-[540px] pt-7 pb-8 px-1">
+        <div dir="ltr" className="overflow-x-auto pb-1 thin-scrollbar">
+          <div className="grid grid-cols-9 gap-1 sm:gap-1.5 min-w-[300px] pt-5 pb-6 px-0.5">
             {ARRAY.map((value, idx) => {
               const inRange =
                 activeLow === null || activeHigh === null
@@ -174,8 +174,8 @@ export function BinarySearchStage({
                 value === TARGET;
 
               return (
-                <div key={idx} className="relative flex flex-col items-center">
-                  <div className="h-6 mb-1 flex items-end justify-center w-full">
+                <div key={idx} className="relative flex flex-col items-center min-w-0">
+                  <div className="h-5 mb-1 flex items-end justify-center w-full">
                     {isMid && (
                       <motion.div
                         layoutId="bs-mid-pointer"
@@ -184,7 +184,7 @@ export function BinarySearchStage({
                           stiffness: 420,
                           damping: 32,
                         }}
-                        className={`text-[11px] font-mono font-semibold tracking-tight whitespace-nowrap ${
+                        className={`text-[10px] sm:text-[11px] font-mono font-semibold tracking-tight whitespace-nowrap ${
                           isFoundMatch
                             ? 'text-emerald-700 dark:text-emerald-400'
                             : 'text-sky-700 dark:text-sky-400'
@@ -211,10 +211,10 @@ export function BinarySearchStage({
                     }}
                     animate={{
                       opacity: inRange ? 1 : 0.28,
-                      scale: isFoundMatch ? 1.05 : isMid ? 1.03 : inRange ? 1 : 0.96,
+                      scale: isFoundMatch ? 1.04 : isMid ? 1.02 : inRange ? 1 : 0.96,
                     }}
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                    className={`relative w-full aspect-square max-w-[64px] rounded-xl border flex flex-col items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${
+                    className={`relative w-full py-2 sm:py-2.5 px-0.5 min-h-[50px] sm:min-h-[56px] rounded-xl border flex flex-col items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${
                       isFoundMatch
                         ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 dark:border-emerald-400 text-emerald-950 dark:text-emerald-100 shadow-sm'
                         : isMid
@@ -229,15 +229,15 @@ export function BinarySearchStage({
                     }`}
                     aria-label={`Index ${idx}, value ${value}`}
                   >
-                    <span className="font-mono text-base sm:text-lg font-semibold tabular-nums">
+                    <span className="font-mono text-sm sm:text-base font-semibold tabular-nums leading-tight">
                       {value}
                     </span>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 mt-0.5">
+                    <span className="text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 mt-0.5 leading-tight">
                       [{idx}]
                     </span>
                   </motion.button>
 
-                  <div className="h-6 mt-1.5 flex items-start justify-center gap-1.5 w-full">
+                  <div className="h-5 mt-1.5 flex items-start justify-center gap-1 w-full">
                     {isLow && (
                       <motion.span
                         layoutId="bs-low-pointer"
@@ -246,7 +246,7 @@ export function BinarySearchStage({
                           stiffness: 420,
                           damping: 32,
                         }}
-                        className="text-[11px] font-mono font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                        className="text-[10px] sm:text-[11px] font-mono font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap"
                       >
                         low
                       </motion.span>
@@ -259,7 +259,7 @@ export function BinarySearchStage({
                           stiffness: 420,
                           damping: 32,
                         }}
-                        className="text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                        className="text-[10px] sm:text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap"
                       >
                         high
                       </motion.span>

@@ -71,6 +71,7 @@ export interface TutorRunState {
   summary: UnderstandingSummary | null;
   providerStatus: 'ai' | 'fallback';
   providerNotice: string | null;
+  stateToken?: string;
 }
 
 export interface CodeTestCase {

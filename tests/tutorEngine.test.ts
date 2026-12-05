@@ -18,6 +18,7 @@ import {
   AiEvaluator,
   ProviderUnavailableError,
 } from '../server/geminiProvider.ts';
+import { signRunState, verifyRunState } from '../server/createApiApp.ts';
 
 function createMockEvaluator(
   handler: (input: AiEvaluationInput) => AiEvaluationResult
@@ -430,5 +431,41 @@ describe('TutorEngine — Prescribed Socratic Flow & Guardrails', () => {
     assert.equal(isPlainShowSolutionRequest('Can you show me the answer?'), true);
     assert.equal(isPlainShowSolutionRequest('Could you please show me the worked solution?'), true);
     assert.equal(isPlainShowSolutionRequest('I want to see the solution'), true);
+  });
+
+  it('signs and verifies stateless run tokens and rejects tampered or mismatched tokens', () => {
+    const engine = new TutorEngine(
+      createMockEvaluator(() => ({
+        classification: 'incorrect',
+        detectedMisconception: '',
+        tutorMessage: 'Hint',
+        summaryExplanation: '',
+        nextStepRecommendation: '',
+      }))
+    );
+
+    const run = engine.createRun('Hindi');
+    const token = signRunState(run);
+
+    // Valid round-trip
+    const restored = verifyRunState(token, run.runId);
+    assert.ok(restored);
+    assert.equal(restored.runId, run.runId);
+    assert.equal(restored.language, 'Hindi');
+    assert.equal(restored.turnCount, 0);
+
+    // Rejects mismatched runId
+    assert.equal(verifyRunState(token, 'different-run-id'), null);
+
+    // Rejects tampered payload
+    const [payload, sig] = token.split('.');
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    decoded.turnCount = 99;
+    const tamperedPayload = Buffer.from(JSON.stringify(decoded), 'utf8').toString('base64url');
+    assert.equal(verifyRunState(`${tamperedPayload}.${sig}`, run.runId), null);
+
+    // Rejects malformed tokens
+    assert.equal(verifyRunState('not-a-valid-token', run.runId), null);
+    assert.equal(verifyRunState(undefined, run.runId), null);
   });
 });

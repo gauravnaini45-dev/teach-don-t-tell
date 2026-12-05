@@ -30,36 +30,39 @@ export async function createTutorRun(
 export async function submitLearnerTurn(
   runId: string,
   message: string,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  stateToken?: string
 ): Promise<TutorRunState> {
   const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/turn`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, language }),
+    body: JSON.stringify({ message, language, stateToken }),
   });
   return parseJsonOrThrow<TutorRunState>(res);
 }
 
 export async function requestShowSolution(
   runId: string,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  stateToken?: string
 ): Promise<TutorRunState> {
   const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/solution`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ language }),
+    body: JSON.stringify({ language, stateToken }),
   });
   return parseJsonOrThrow<TutorRunState>(res);
 }
 
 export async function updateRunLanguage(
   runId: string,
-  language: SupportedLanguage
+  language: SupportedLanguage,
+  stateToken?: string
 ): Promise<TutorRunState> {
   const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/language`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ language }),
+    body: JSON.stringify({ language, stateToken }),
   });
   return parseJsonOrThrow<TutorRunState>(res);
 }

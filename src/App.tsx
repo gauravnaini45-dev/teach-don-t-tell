@@ -185,7 +185,12 @@ export default function App() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      const updated = await submitLearnerTurn(run.runId, text, language);
+      const updated = await submitLearnerTurn(
+        run.runId,
+        text,
+        language,
+        run.stateToken
+      );
       setRun(updated);
     } catch (err) {
       const msg =
@@ -195,7 +200,12 @@ export default function App() {
       if (msg.toLowerCase().includes('not found')) {
         try {
           const fresh = await createTutorRun(language);
-          const updated = await submitLearnerTurn(fresh.runId, text, language);
+          const updated = await submitLearnerTurn(
+            fresh.runId,
+            text,
+            language,
+            fresh.stateToken
+          );
           setRun(updated);
           return;
         } catch {
@@ -213,7 +223,11 @@ export default function App() {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      const updated = await requestShowSolution(run.runId, language);
+      const updated = await requestShowSolution(
+        run.runId,
+        language,
+        run.stateToken
+      );
       setRun(updated);
     } catch (err) {
       const msg =
@@ -223,7 +237,11 @@ export default function App() {
       if (msg.toLowerCase().includes('not found')) {
         try {
           const fresh = await createTutorRun(language);
-          const updated = await requestShowSolution(fresh.runId, language);
+          const updated = await requestShowSolution(
+            fresh.runId,
+            language,
+            fresh.stateToken
+          );
           setRun(updated);
           return;
         } catch {
@@ -246,7 +264,11 @@ export default function App() {
     }
     if (!run) return;
     try {
-      const updated = await updateRunLanguage(run.runId, clean);
+      const updated = await updateRunLanguage(
+        run.runId,
+        clean,
+        run.stateToken
+      );
       setRun(updated);
     } catch {
       // Next turn/solution call also sends language in the request payload
@@ -434,7 +456,7 @@ export default function App() {
             >
               {/* Persistent Split Workspace: Left = Practice Problem & Visual Trace, Right = Socratic Tutor */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-5 lg:sticky lg:top-22">
+                <div className="lg:col-span-6 lg:sticky lg:top-22">
                   <BinarySearchStage
                     isCompleted={Boolean(run?.status === 'completed')}
                     runKey={run?.runId ?? 'init'}
@@ -442,7 +464,7 @@ export default function App() {
                   />
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="lg:col-span-6">
                   {isInitializing || !run ? (
                     <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col items-center justify-center min-h-[420px] gap-3 text-center">
                       {errorMessage ? (
