@@ -1,0 +1,6 @@
+{
+  "name": "SocraticLab — AI Learning Companion",
+  "description": "An interactive AI tutor that guides learners to understand Binary Search through Socratic questioning, progressive hints, and animated visual traces.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
