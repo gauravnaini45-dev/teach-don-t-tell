@@ -16,7 +16,7 @@ export const WORLD_LANGUAGES: LanguageOption[] = [
   { code: 'fr', name: 'French', nativeName: 'Français', dir: 'ltr', region: 'Europe & Africa' },
   { code: 'ar', name: 'Arabic', nativeName: 'العربية', dir: 'rtl', region: 'Middle East & Africa' },
   { code: 'zh', name: 'Chinese (Simplified)', nativeName: '中文 (简体)', dir: 'ltr', region: 'East Asia' },
-  { code: 'zh-tw', name: 'Chinese (Traditional)', nativeName: '中文 (繁體)', dir: 'ltr', region: 'East Asia' },
+  { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '中文 (繁體)', dir: 'ltr', region: 'East Asia' },
   { code: 'bn', name: 'Bengali', nativeName: 'বাংলা', dir: 'ltr', region: 'South Asia' },
   { code: 'pt', name: 'Portuguese', nativeName: 'Português', dir: 'ltr', region: 'Americas & Europe' },
   { code: 'ru', name: 'Russian', nativeName: 'Русский', dir: 'ltr', region: 'Europe & Eurasia' },
@@ -28,35 +28,35 @@ export const WORLD_LANGUAGES: LanguageOption[] = [
   { code: 'te', name: 'Telugu', nativeName: 'తెలుగు', dir: 'ltr', region: 'South Asia' },
   { code: 'mr', name: 'Marathi', nativeName: 'मराठी', dir: 'ltr', region: 'South Asia' },
   { code: 'gu', name: 'Gujarati', nativeName: 'ગુજરાતી', dir: 'ltr', region: 'South Asia' },
-  { code: 'pa', name: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ', dir: 'ltr', region: 'South Asia' },
   { code: 'kn', name: 'Kannada', nativeName: 'ಕನ್ನಡ', dir: 'ltr', region: 'South Asia' },
   { code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം', dir: 'ltr', region: 'South Asia' },
-  { code: 'or', name: 'Odia', nativeName: 'ଓଡ଼ିଆ', dir: 'ltr', region: 'South Asia' },
+  { code: 'pa', name: 'Punjabi', nativeName: 'ਪੰਜਾਬੀ', dir: 'ltr', region: 'South Asia' },
   { code: 'ne', name: 'Nepali', nativeName: 'नेपाली', dir: 'ltr', region: 'South Asia' },
   { code: 'si', name: 'Sinhala', nativeName: 'සිංහල', dir: 'ltr', region: 'South Asia' },
   { code: 'id', name: 'Indonesian', nativeName: 'Bahasa Indonesia', dir: 'ltr', region: 'Southeast Asia' },
   { code: 'ms', name: 'Malay', nativeName: 'Bahasa Melayu', dir: 'ltr', region: 'Southeast Asia' },
-  { code: 'tl', name: 'Filipino', nativeName: 'Filipino / Tagalog', dir: 'ltr', region: 'Southeast Asia' },
   { code: 'th', name: 'Thai', nativeName: 'ไทย', dir: 'ltr', region: 'Southeast Asia' },
   { code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt', dir: 'ltr', region: 'Southeast Asia' },
-  { code: 'my', name: 'Burmese', nativeName: 'မြန်မာဘာသာ', dir: 'ltr', region: 'Southeast Asia' },
+  { code: 'tl', name: 'Filipino', nativeName: 'Filipino', dir: 'ltr', region: 'Southeast Asia' },
   { code: 'tr', name: 'Turkish', nativeName: 'Türkçe', dir: 'ltr', region: 'Eurasia' },
   { code: 'it', name: 'Italian', nativeName: 'Italiano', dir: 'ltr', region: 'Europe' },
   { code: 'nl', name: 'Dutch', nativeName: 'Nederlands', dir: 'ltr', region: 'Europe' },
   { code: 'pl', name: 'Polish', nativeName: 'Polski', dir: 'ltr', region: 'Europe' },
   { code: 'uk', name: 'Ukrainian', nativeName: 'Українська', dir: 'ltr', region: 'Europe' },
-  { code: 'el', name: 'Greek', nativeName: 'Ελληνικά', dir: 'ltr', region: 'Europe' },
   { code: 'sv', name: 'Swedish', nativeName: 'Svenska', dir: 'ltr', region: 'Europe' },
+  { code: 'no', name: 'Norwegian', nativeName: 'Norsk', dir: 'ltr', region: 'Europe' },
+  { code: 'da', name: 'Danish', nativeName: 'Dansk', dir: 'ltr', region: 'Europe' },
+  { code: 'fi', name: 'Finnish', nativeName: 'Suomi', dir: 'ltr', region: 'Europe' },
   { code: 'cs', name: 'Czech', nativeName: 'Čeština', dir: 'ltr', region: 'Europe' },
+  { code: 'el', name: 'Greek', nativeName: 'Ελληνικά', dir: 'ltr', region: 'Europe' },
   { code: 'ro', name: 'Romanian', nativeName: 'Română', dir: 'ltr', region: 'Europe' },
   { code: 'hu', name: 'Hungarian', nativeName: 'Magyar', dir: 'ltr', region: 'Europe' },
   { code: 'fa', name: 'Persian', nativeName: 'فارسی', dir: 'rtl', region: 'Middle East' },
   { code: 'he', name: 'Hebrew', nativeName: 'עברית', dir: 'rtl', region: 'Middle East' },
-  { code: 'ps', name: 'Pashto', nativeName: 'پښتو', dir: 'rtl', region: 'South & Central Asia' },
   { code: 'sw', name: 'Swahili', nativeName: 'Kiswahili', dir: 'ltr', region: 'East Africa' },
   { code: 'am', name: 'Amharic', nativeName: 'አማርኛ', dir: 'ltr', region: 'East Africa' },
-  { code: 'ha', name: 'Hausa', nativeName: 'Hausa', dir: 'ltr', region: 'West Africa' },
   { code: 'yo', name: 'Yoruba', nativeName: 'Yorùbá', dir: 'ltr', region: 'West Africa' },
+  { code: 'ha', name: 'Hausa', nativeName: 'Hausa', dir: 'ltr', region: 'West Africa' },
 ];
 
 const RTL_LANGUAGE_KEYWORDS = [
@@ -80,7 +80,7 @@ const RTL_LANGUAGE_KEYWORDS = [
   'dhivehi',
 ];
 
-const SAFE_LANGUAGE_REGEX = /^[\p{L}\p{M}\s\-()'/]+$/u;
+const SAFE_LANGUAGE_REGEX = /^[\p{L}\p{M}\s\-()']+$/u;
 const MAX_LANGUAGE_LENGTH = 40;
 
 /**
@@ -151,8 +151,6 @@ export function getLanguageDisplay(language: string): {
 export function detectBrowserLanguage(): string {
   if (typeof navigator === 'undefined') return 'English';
   const raw = (navigator.language || 'en').toLowerCase();
-  const exact = WORLD_LANGUAGES.find((l) => l.code === raw);
-  if (exact) return exact.name;
   const baseCode = raw.split('-')[0];
   const matched = WORLD_LANGUAGES.find((l) => l.code === baseCode);
   return matched ? matched.name : 'English';

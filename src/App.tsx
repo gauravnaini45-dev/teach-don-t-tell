@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import {
+  AlertTriangle,
+  BarChart3,
   BookOpen,
+  Brain,
   Code2,
+  Compass,
   GitBranch,
   GraduationCap,
+  LayoutDashboard,
+  LogIn,
+  Menu,
+  Mic,
   Moon,
   RotateCcw,
+  ShieldCheck,
+  Sparkles,
   Sun,
+  Target,
+  UserCircle,
+  X,
 } from 'lucide-react';
 import {
   AUTO_LANGUAGE,
@@ -15,7 +28,7 @@ import {
   TutorRunState,
   detectBrowserLanguage,
   getLanguageDisplay,
-  sanitizeLanguage,
+  isRtlLanguage,
 } from './shared/conceptCard';
 import {
   ENGLISH_UI,
@@ -30,6 +43,8 @@ import {
   submitLearnerTurn,
   updateRunLanguage,
 } from './api/tutorClient';
+import { useAuth } from './contexts/AuthContext';
+import { recordLearningSession } from './services/learningStore';
 import { BinarySearchStage } from './components/BinarySearchStage';
 import { TutorConversation } from './components/TutorConversation';
 import { ConceptCardView } from './components/ConceptCardView';
@@ -37,129 +52,141 @@ import { CodeLabView } from './components/CodeLabView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { LanguagePicker } from './components/LanguagePicker';
 import { SocraticLogo } from './components/SocraticLogo';
+import { AuthModal } from './components/AuthModal';
+import { ToastContainer } from './components/ToastContainer';
+import { OpenSocraticTutorView } from './components/OpenSocraticTutorView';
+import { TeachBackView } from './components/TeachBackView';
+import { AdaptiveQuizView } from './components/AdaptiveQuizView';
+import { WhiteboardView } from './components/WhiteboardView';
+import { VoiceLearningView } from './components/VoiceLearningView';
+import { DashboardView } from './components/DashboardView';
+import { MisconceptionsView } from './components/MisconceptionsView';
+import { ProfilePrivacyView } from './components/ProfilePrivacyView';
+import { AdminAnalyticsView } from './components/AdminAnalyticsView';
 
-type AppView = 'tutor' | 'concept' | 'codelab' | 'flow';
-type ThemeMode = 'light' | 'dark';
-
-function getInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light';
-  try {
-    const saved = window.localStorage.getItem('socraticlab-theme');
-    if (saved === 'dark' || saved === 'light') return saved;
-  } catch {
-    // Ignore storage restriction
-  }
-  return 'light';
-}
-
-function getInitialLanguage(): SupportedLanguage {
-  if (typeof window !== 'undefined') {
-    try {
-      const saved = window.localStorage.getItem('socraticlab-language');
-      if (saved) return sanitizeLanguage(saved);
-    } catch {
-      // Ignore storage restriction
-    }
-  }
-  return detectBrowserLanguage();
-}
+type ActiveView =
+  | 'socratic'
+  | 'teach_back'
+  | 'quiz'
+  | 'whiteboard'
+  | 'voice'
+  | 'dashboard'
+  | 'misconceptions'
+  | 'tutor'
+  | 'concept'
+  | 'codelab'
+  | 'flow'
+  | 'profile'
+  | 'admin';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('tutor');
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [language, setLanguage] = useState<SupportedLanguage>(getInitialLanguage);
-  const [ui, setUi] = useState<UiStrings>(
-    () => getBuiltinUiStrings(getInitialLanguage()) ?? ENGLISH_UI
-  );
-  const [isTranslatingUi, setIsTranslatingUi] = useState(false);
+  const {
+    user,
+    profile,
+    isAdmin,
+    setAuthModalOpen,
+    setProfileState,
+    notifyAchievements,
+  } = useAuth();
 
+  const [activeView, setActiveView] = useState<ActiveView>('tutor');
+  const [selectedPracticeTopic, setSelectedPracticeTopic] = useState<string | undefined>(
+    undefined
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Dual-theme: Dark Navy & Purple default with smooth Light Mode toggle
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('socraticlab_theme');
+      if (saved === 'light') return false;
+      return true;
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('socraticlab_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors in private frames
+    }
+  }, [darkMode]);
+
+  // Preserved Binary Search Concept Card state
   const [run, setRun] = useState<TutorRunState | null>(null);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const [language, setLanguage] = useState<SupportedLanguage>(() =>
+    detectBrowserLanguage()
+  );
+  const [ui, setUi] = useState<UiStrings>(() => {
+    const initial = detectBrowserLanguage();
+    return getBuiltinUiStrings(initial) ?? ENGLISH_UI;
+  });
+  const [isTranslatingUi, setIsTranslatingUi] = useState(false);
+  const [isLoadingRun, setIsLoadingRun] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
   const uiCacheRef = useRef<Map<string, UiStrings>>(new Map());
-  const translationRequestIdRef = useRef(0);
+  const recordedRunIdsRef = useRef<Set<string>>(new Set());
 
-  const langDisplay = getLanguageDisplay(language);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      window.localStorage.setItem('socraticlab-theme', theme);
-    } catch {
-      // Ignore storage restriction
-    }
-  }, [theme]);
+  const langMeta = getLanguageDisplay(language);
+  const isRtl = isRtlLanguage(language);
 
   useEffect(() => {
-    document.documentElement.dir = langDisplay.dir;
-    document.documentElement.lang = langDisplay.code;
-  }, [langDisplay.dir, langDisplay.code]);
+    document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+    document.documentElement.lang =
+      langMeta.code !== 'custom' && langMeta.code !== 'auto'
+        ? langMeta.code
+        : 'en';
+  }, [isRtl, langMeta.code]);
 
-  const loadUiForLanguage = useCallback(async (targetLang: SupportedLanguage) => {
-    const clean = sanitizeLanguage(targetLang);
-
-    if (clean === 'English' || clean === AUTO_LANGUAGE) {
+  const loadUiStrings = useCallback(async (targetLang: string) => {
+    if (targetLang === 'English' || targetLang === AUTO_LANGUAGE) {
       setUi(ENGLISH_UI);
-      setIsTranslatingUi(false);
       return;
     }
-
-    if (hasCompleteBuiltinUi(clean)) {
-      const builtin = getBuiltinUiStrings(clean);
+    if (hasCompleteBuiltinUi(targetLang)) {
+      const builtin = getBuiltinUiStrings(targetLang);
       if (builtin) {
         setUi(builtin);
-        setIsTranslatingUi(false);
         return;
       }
     }
-
-    const cacheKey = clean.toLowerCase();
+    const cacheKey = targetLang.toLowerCase();
     const cached = uiCacheRef.current.get(cacheKey);
     if (cached) {
       setUi(cached);
-      setIsTranslatingUi(false);
       return;
     }
+    const partial = getBuiltinUiStrings(targetLang);
+    if (partial) setUi(partial);
 
-    const partial = getBuiltinUiStrings(clean);
-    if (partial) {
-      setUi(partial);
-    }
-
-    const reqId = ++translationRequestIdRef.current;
     setIsTranslatingUi(true);
     try {
-      const res = await fetchTranslatedUi(clean);
-      if (translationRequestIdRef.current === reqId) {
-        uiCacheRef.current.set(cacheKey, res.strings);
-        setUi(res.strings);
-      }
+      const res = await fetchTranslatedUi(targetLang);
+      uiCacheRef.current.set(cacheKey, res.strings);
+      setUi(res.strings);
     } catch {
-      if (translationRequestIdRef.current === reqId) {
-        setUi(partial ?? ENGLISH_UI);
-      }
+      // Keep current strings on failure
     } finally {
-      if (translationRequestIdRef.current === reqId) {
-        setIsTranslatingUi(false);
-      }
+      setIsTranslatingUi(false);
     }
   }, []);
 
-  useEffect(() => {
-    void loadUiForLanguage(language);
-  }, [language, loadUiForLanguage]);
-
   const startFreshRun = useCallback(
-    async (langOverride?: SupportedLanguage) => {
-      const activeLang = langOverride ?? language;
+    async (targetLanguage?: SupportedLanguage, switchToTutor = false) => {
+      const lang = targetLanguage ?? language;
       setIsResetting(true);
       setErrorMessage(null);
       try {
-        const created = await createTutorRun(activeLang);
-        setRun(created);
+        const nextRun = await createTutorRun(lang);
+        setRun(nextRun);
+        if (switchToTutor) {
+          setActiveView('tutor');
+        }
       } catch (err) {
         setErrorMessage(
           err instanceof Error
@@ -167,18 +194,54 @@ export default function App() {
             : 'Unable to start a new tutoring run.'
         );
       } finally {
+        setIsLoadingRun(false);
         setIsResetting(false);
-        setIsInitializing(false);
       }
     },
     [language]
   );
 
   useEffect(() => {
-    void startFreshRun();
-    // Initialize the first run cleanly on mount
+    const initialLang = detectBrowserLanguage();
+    void loadUiStrings(initialLang);
+    void startFreshRun(initialLang, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Automatically record completed Binary Search Concept Card runs to Firestore when signed in
+  useEffect(() => {
+    if (!run || run.status !== 'completed' || !run.summary || !user || !profile) {
+      return;
+    }
+    if (recordedRunIdsRef.current.has(run.runId)) return;
+    recordedRunIdsRef.current.add(run.runId);
+
+    const scoreMap: Record<string, number> = {
+      'Demonstrated Understanding': 95,
+      Developing: 72,
+      'Getting Started': 40,
+    };
+    const score = scoreMap[run.summary.label] ?? 65;
+
+    void recordLearningSession(user, profile, {
+      mode: 'concept_card',
+      topic: 'Binary Search',
+      language,
+      understandingLabel: run.summary.label,
+      score,
+      hintsUsed: run.summary.hintsUsed,
+      turnsUsed: run.summary.turnsUsed,
+      summary: run.summary.explanation,
+      nextStep: run.summary.nextStep,
+    })
+      .then(({ updatedProfile, newlyUnlocked }) => {
+        setProfileState(updatedProfile);
+        notifyAchievements(newlyUnlocked);
+      })
+      .catch(() => {
+        // Non-blocking sync
+      });
+  }, [run, user, profile, language, setProfileState, notifyAchievements]);
 
   const handleSubmitTurn = async (text: string) => {
     if (!run || isSubmitting) return;
@@ -194,9 +257,7 @@ export default function App() {
       setRun(updated);
     } catch (err) {
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'Could not evaluate your response. Please try again.';
+        err instanceof Error ? err.message : 'Unable to evaluate your response.';
       if (msg.toLowerCase().includes('not found')) {
         try {
           const fresh = await createTutorRun(language);
@@ -231,9 +292,7 @@ export default function App() {
       setRun(updated);
     } catch (err) {
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'Could not reveal the worked solution.';
+        err instanceof Error ? err.message : 'Unable to reveal the solution.';
       if (msg.toLowerCase().includes('not found')) {
         try {
           const fresh = await createTutorRun(language);
@@ -254,280 +313,582 @@ export default function App() {
     }
   };
 
-  const handleChangeLanguage = async (nextLang: SupportedLanguage) => {
-    const clean = sanitizeLanguage(nextLang);
-    setLanguage(clean);
-    try {
-      window.localStorage.setItem('socraticlab-language', clean);
-    } catch {
-      // Ignore storage restriction
-    }
+  const handleLanguageChange = async (nextLang: SupportedLanguage) => {
+    setLanguage(nextLang);
+    void loadUiStrings(nextLang);
     if (!run) return;
     try {
       const updated = await updateRunLanguage(
         run.runId,
-        clean,
+        nextLang,
         run.stateToken
       );
       setRun(updated);
     } catch {
-      // Next turn/solution call also sends language in the request payload
+      // Language will also pass on next turn
     }
   };
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const navigate = (view: ActiveView) => {
+    setActiveView(view);
+    setMobileMenuOpen(false);
   };
 
-  const navItems: Array<{
-    id: AppView;
-    label: string;
-    icon: typeof GraduationCap;
-  }> = [
-    { id: 'tutor', label: ui.navTutor, icon: GraduationCap },
-    { id: 'concept', label: ui.navConcept, icon: BookOpen },
-    { id: 'codelab', label: ui.navCodeLab, icon: Code2 },
-    { id: 'flow', label: ui.navFlow, icon: GitBranch },
+  const jumpToPracticeTopic = (topic: string) => {
+    setSelectedPracticeTopic(topic);
+    navigate('socratic');
+  };
+
+  const platformNav = [
+    { id: 'socratic' as const, label: 'Socratic Tutor', icon: Brain },
+    { id: 'teach_back' as const, label: 'Teach-Back Mode', icon: GraduationCap },
+    { id: 'quiz' as const, label: 'Adaptive Quiz', icon: Target },
+    { id: 'whiteboard' as const, label: 'AI Whiteboard', icon: GitBranch },
+    { id: 'voice' as const, label: 'Voice Learning', icon: Mic },
+    { id: 'dashboard' as const, label: 'Progress Dashboard', icon: LayoutDashboard },
+    { id: 'misconceptions' as const, label: 'Misconceptions', icon: AlertTriangle },
   ];
 
-  return (
-    <div
-      dir={langDisplay.dir}
-      className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100 transition-colors duration-200"
-    >
-      {/* Top Navigation Bar — Clean 3-Zone Contract, Zero Login Walls */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveView('tutor')}
-            className="flex items-center gap-2.5 text-start whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 rounded-lg"
-          >
-            <SocraticLogo size={30} interactive />
-            <span className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-              SocraticLab
-            </span>
-          </button>
+  const conceptCardNav = [
+    { id: 'tutor' as const, label: ui.navTutor, icon: Sparkles },
+    { id: 'concept' as const, label: ui.navConcept, icon: BookOpen },
+    { id: 'codelab' as const, label: ui.navCodeLab, icon: Code2 },
+    { id: 'flow' as const, label: ui.navFlow, icon: Compass },
+  ];
 
-          {/* Zone 2: Concise Single-Line Navigation Links */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-6"
-          >
-            {navItems.map((item) => {
+  const SidebarContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="px-4 h-16 flex items-center justify-between border-b border-slate-200 dark:border-indigo-500/15">
+        <button
+          type="button"
+          onClick={() => navigate('tutor')}
+          className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white"
+        >
+          <SocraticLogo size={30} interactive />
+          <span>SocraticLab</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-label="Close navigation menu"
+          className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6 thin-scrollbar">
+        <div>
+          <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-indigo-300/60">
+            Binary Search Challenge
+          </p>
+          <nav className="space-y-1">
+            {conceptCardNav.map((item) => {
+              const Icon = item.icon;
               const active = activeView === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveView(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600 ${
+                  onClick={() => navigate(item.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                     active
-                      ? 'text-sky-700 dark:text-sky-400 border-sky-600 dark:border-sky-400 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 border-transparent hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600'
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {item.label}
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
           </nav>
-
-          {/* Zone 3: Primary Action */}
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              data-testid="header-start-new-run-button"
-              onClick={() => {
-                setActiveView('tutor');
-                void startFreshRun();
-              }}
-              disabled={isResetting || isSubmitting}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:bg-slate-800 dark:hover:bg-sky-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
-            >
-              <RotateCcw
-                className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{isResetting ? ui.starting : ui.startNewRun}</span>
-            </button>
-          </div>
         </div>
 
-        {/* Mobile Tab Strip */}
-        <nav
-          aria-label="Mobile navigation"
-          className="md:hidden border-t border-slate-100 dark:border-slate-800 px-3 py-1.5 flex items-center gap-1 overflow-x-auto thin-scrollbar"
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeView === item.id;
-            return (
+        <div>
+          <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-indigo-300/60">
+            AI Learning Platform
+          </p>
+          <nav className="space-y-1">
+            {platformNav.map((item) => {
+              const Icon = item.icon;
+              const active = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigate(item.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div>
+          <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-indigo-300/60">
+            Account
+          </p>
+          <nav className="space-y-1">
+            <button
+              type="button"
+              onClick={() => navigate('profile')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
+                activeView === 'profile'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Profile & Privacy</span>
+            </button>
+
+            {isAdmin && (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveView(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                onClick={() => navigate('admin')}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
+                  activeView === 'admin'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </header>
-
-      {/* Main Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {/* Global Workspace Preferences Bar (Accessible from every view: All World Languages + Dark/Light Theme) */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          {activeView === 'tutor' ? (
-            <div>
-              <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
-                {ui.heroKicker}
-              </p>
-              <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white text-balance">
-                {ui.heroTitle}
-              </h1>
-            </div>
-          ) : (
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {ui.heroKicker}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            {activeView === 'tutor' && (
-              <button
-                type="button"
-                onClick={() => setActiveView('concept')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors whitespace-nowrap"
-              >
-                <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{ui.readConceptNotes}</span>
+                <BarChart3 className="w-4 h-4 shrink-0" />
+                <span>Admin Analytics</span>
               </button>
             )}
-
-            <LanguagePicker
-              language={language}
-              isTranslating={isTranslatingUi}
-              disabled={isSubmitting}
-              ui={ui}
-              onSelectLanguage={(lang) => void handleChangeLanguage(lang)}
-            />
-
-            <button
-              type="button"
-              data-testid="theme-toggle"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-sky-400 dark:hover:border-sky-500 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
-            >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
-              )}
-            </button>
-          </div>
+          </nav>
         </div>
+      </div>
 
-        <AnimatePresence mode="wait">
-          {activeView === 'tutor' && (
-            <motion.div
-              key="view-tutor"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {/* Persistent Split Workspace: Left = Practice Problem & Visual Trace, Right = Socratic Tutor */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-6 lg:sticky lg:top-22">
-                  <BinarySearchStage
-                    isCompleted={Boolean(run?.status === 'completed')}
-                    runKey={run?.runId ?? 'init'}
-                    ui={ui}
-                  />
-                </div>
-
-                <div className="lg:col-span-6">
-                  {isInitializing || !run ? (
-                    <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 flex flex-col items-center justify-center min-h-[420px] gap-3 text-center">
-                      {errorMessage ? (
-                        <>
-                          <p className="text-sm text-rose-700 dark:text-rose-400 font-medium">
-                            {errorMessage}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void startFreshRun()}
-                            className="px-4 py-2 rounded-lg bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 transition-colors"
-                          >
-                            {ui.startNewRun}
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <div className="w-6 h-6 border-2 border-sky-600 dark:border-sky-400 border-t-transparent rounded-full animate-spin" />
-                          <p className="text-sm text-slate-500 dark:text-slate-400">
-                            {ui.starting}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    <TutorConversation
-                      run={run}
-                      ui={ui}
-                      isSubmitting={isSubmitting}
-                      isResetting={isResetting}
-                      errorMessage={errorMessage}
-                      onSubmitTurn={(text) => void handleSubmitTurn(text)}
-                      onShowSolution={() => void handleShowSolution()}
-                      onStartNewRun={() => void startFreshRun()}
-                      onOpenCodeLab={() => setActiveView('codelab')}
-                    />
-                  )}
-                </div>
+      {/* Bottom Learner Status Card */}
+      <div className="p-3 border-t border-slate-200 dark:border-indigo-500/15">
+        {user && profile ? (
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            className="w-full rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200/70 dark:hover:bg-white/10 p-3 text-left transition-colors"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {profile.displayName.slice(0, 1).toUpperCase()}
               </div>
-            </motion.div>
-          )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {profile.displayName}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  Score {profile.understandingScore}/100 · {profile.streakDays}d streak
+                </p>
+              </div>
+            </div>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-semibold transition-all"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            Sign In to Sync Progress
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
-          {activeView === 'concept' && (
-            <ConceptCardView
-              key="view-concept"
-              ui={ui}
-              onReturnToTutor={() => setActiveView('tutor')}
-            />
-          )}
+  return (
+    <MotionConfig reducedMotion="user">
+      <div
+        dir={isRtl ? 'rtl' : 'ltr'}
+        className="min-h-screen flex platform-backdrop text-slate-900 dark:text-slate-100 transition-colors duration-200"
+      >
+        {/* Desktop Persistent Sidebar */}
+        <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-30 border-e border-slate-200 dark:border-indigo-500/20 bg-white/95 dark:bg-[#0A0F24]/95 backdrop-blur-md">
+          <SidebarContent />
+        </aside>
 
-          {activeView === 'codelab' && (
-            <CodeLabView key="view-codelab" ui={ui} />
-          )}
-
-          {activeView === 'flow' && (
-            <HowItWorksView
-              key="view-flow"
-              ui={ui}
-              onReturnToTutor={() => setActiveView('tutor')}
-            />
+        {/* Mobile Drawer */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <div className="lg:hidden fixed inset-0 z-50 flex">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setMobileMenuOpen(false)}
+                className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm"
+              />
+              <motion.aside
+                initial={{ x: isRtl ? 280 : -280 }}
+                animate={{ x: 0 }}
+                exit={{ x: isRtl ? 280 : -280 }}
+                transition={{ duration: 0.2 }}
+                className="relative w-72 max-w-[85vw] bg-white dark:bg-[#0A0F24] border-e border-slate-200 dark:border-indigo-500/25 h-full z-10"
+              >
+                <SidebarContent />
+              </motion.aside>
+            </div>
           )}
         </AnimatePresence>
-      </main>
-    </div>
+
+        {/* Right Content Column */}
+        <div className="flex-1 flex flex-col lg:ps-64 min-w-0">
+          {/* Compact Top Utility Header */}
+          <header className="sticky top-0 z-20 h-16 border-b border-slate-200 dark:border-indigo-500/20 bg-white/85 dark:bg-[#0A0F24]/85 backdrop-blur-md">
+            <div className="h-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Open navigation menu"
+                  className="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <span className="lg:hidden font-display text-base font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                  <SocraticLogo size={24} />
+                  SocraticLab
+                </span>
+                <span className="hidden lg:inline text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Teach, Don&apos;t Tell · Interactive AI Learning Companion
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <LanguagePicker
+                  language={language}
+                  isTranslating={isTranslatingUi}
+                  disabled={isSubmitting}
+                  ui={ui}
+                  onSelectLanguage={(lang) => void handleLanguageChange(lang)}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((d) => !d)}
+                  aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                  className="p-2 rounded-lg border border-slate-200 dark:border-indigo-500/25 bg-white dark:bg-[#0F162E] text-slate-600 dark:text-amber-300 hover:border-violet-400 transition-colors"
+                >
+                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+
+                {activeView === 'tutor' && (
+                  <button
+                    type="button"
+                    data-testid="header-start-new-run-button"
+                    onClick={() => void startFreshRun(language, true)}
+                    disabled={isResetting || isSubmitting}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60 transition-all whitespace-nowrap"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
+                    {isResetting ? ui.starting : ui.startNewRun}
+                  </button>
+                )}
+
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('profile')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-indigo-500/25 bg-white dark:bg-[#0F162E] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-violet-400"
+                  >
+                    <UserCircle className="w-4 h-4 text-violet-500" />
+                    <span className="hidden sm:inline max-w-[100px] truncate">
+                      {profile?.displayName || 'Account'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-semibold"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    Sign In
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Main Active Workspace */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+            <AnimatePresence mode="wait">
+              {activeView === 'socratic' && (
+                <motion.div
+                  key="view-socratic"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <OpenSocraticTutorView
+                    language={language}
+                    initialTopic={selectedPracticeTopic}
+                  />
+                </motion.div>
+              )}
+
+              {activeView === 'teach_back' && (
+                <motion.div
+                  key="view-teach-back"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <TeachBackView language={language} />
+                </motion.div>
+              )}
+
+              {activeView === 'quiz' && (
+                <motion.div
+                  key="view-quiz"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <AdaptiveQuizView language={language} />
+                </motion.div>
+              )}
+
+              {activeView === 'whiteboard' && (
+                <motion.div
+                  key="view-whiteboard"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <WhiteboardView language={language} />
+                </motion.div>
+              )}
+
+              {activeView === 'voice' && (
+                <motion.div
+                  key="view-voice"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <VoiceLearningView language={language} />
+                </motion.div>
+              )}
+
+              {activeView === 'dashboard' && (
+                <motion.div
+                  key="view-dashboard"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <DashboardView
+                    onPracticeTopic={jumpToPracticeTopic}
+                    onNavigateQuiz={() => navigate('quiz')}
+                  />
+                </motion.div>
+              )}
+
+              {activeView === 'misconceptions' && (
+                <motion.div
+                  key="view-misconceptions"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <MisconceptionsView onPracticeTopic={jumpToPracticeTopic} />
+                </motion.div>
+              )}
+
+              {activeView === 'profile' && (
+                <motion.div
+                  key="view-profile"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <ProfilePrivacyView currentLanguage={language} />
+                </motion.div>
+              )}
+
+              {activeView === 'admin' && (
+                <motion.div
+                  key="view-admin"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <AdminAnalyticsView />
+                </motion.div>
+              )}
+
+              {/* Preserved Binary Search Concept Card Challenge Workspace */}
+              {activeView === 'tutor' && (
+                <motion.div
+                  key="view-tutor"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18 }}
+                  className="space-y-6"
+                >
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-medium text-violet-600 dark:text-violet-300">
+                        {ui.heroKicker}
+                      </p>
+                      <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                        {ui.heroTitle}
+                      </h1>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('concept')}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:text-violet-300 hover:underline"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                      {ui.readConceptNotes}
+                    </button>
+                  </div>
+
+                  {isLoadingRun && !run ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                      <div className="lg:col-span-6 h-[420px] rounded-2xl bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/20 animate-pulse" />
+                      <div className="lg:col-span-6 h-[560px] rounded-2xl bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/20 animate-pulse" />
+                    </div>
+                  ) : run ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      <div className="lg:col-span-6 space-y-5">
+                        <BinarySearchStage
+                          isCompleted={run.status === 'completed'}
+                          runKey={run.runId}
+                          ui={ui}
+                        />
+
+                        <section
+                          aria-label={ui.quickRefTitle}
+                          className="glass-panel border border-slate-200 dark:border-indigo-500/20 rounded-2xl p-5 sm:p-6 transition-colors"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                              {ui.quickRefTitle}
+                            </h3>
+                            <span dir="ltr" className="text-xs font-mono text-slate-500 dark:text-indigo-300/80">
+                              Time O(log n) · Space O(1)
+                            </span>
+                          </div>
+                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-slate-600 dark:text-slate-300">
+                            <div>
+                              <p dir="ltr" className="font-mono font-semibold text-slate-900 dark:text-violet-200">
+                                mid = floor((low + high) / 2)
+                              </p>
+                              <p className="mt-1 leading-relaxed">{ui.quickRefMidDesc}</p>
+                            </div>
+                            <div>
+                              <p dir="ltr" className="font-mono font-semibold text-slate-900 dark:text-violet-200">
+                                Array[mid] &lt; target → low = mid + 1
+                              </p>
+                              <p className="mt-1 leading-relaxed">{ui.quickRefRightDesc}</p>
+                            </div>
+                            <div>
+                              <p dir="ltr" className="font-mono font-semibold text-slate-900 dark:text-violet-200">
+                                Array[mid] &gt; target → high = mid - 1
+                              </p>
+                              <p className="mt-1 leading-relaxed">{ui.quickRefLeftDesc}</p>
+                            </div>
+                          </div>
+                        </section>
+                      </div>
+
+                      <div className="lg:col-span-6">
+                        <TutorConversation
+                          run={run}
+                          language={language}
+                          isTranslatingUi={isTranslatingUi}
+                          ui={ui}
+                          isSubmitting={isSubmitting}
+                          isResetting={isResetting}
+                          errorMessage={errorMessage}
+                          onSubmitTurn={(text) => void handleSubmitTurn(text)}
+                          onShowSolution={() => void handleShowSolution()}
+                          onStartNewRun={() => void startFreshRun(language, false)}
+                          onChangeLanguage={(lang) => void handleLanguageChange(lang)}
+                          onOpenCodeLab={() => navigate('codelab')}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/20 rounded-2xl p-8 text-center space-y-4">
+                      <p className="text-sm text-slate-700 dark:text-slate-200">
+                        {errorMessage || 'Could not initialize the tutoring session.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void startFreshRun(language, true)}
+                        className="px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-500 transition-colors"
+                      >
+                        {ui.startNewRun}
+                      </button>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+
+              {activeView === 'concept' && (
+                <div className="text-slate-900">
+                  <ConceptCardView
+                    key="view-concept"
+                    ui={ui}
+                    onReturnToTutor={() => navigate('tutor')}
+                  />
+                </div>
+              )}
+
+              {activeView === 'codelab' && (
+                <div className="text-slate-900">
+                  <CodeLabView key="view-codelab" ui={ui} />
+                </div>
+              )}
+
+              {activeView === 'flow' && (
+                <div className="text-slate-900">
+                  <HowItWorksView
+                    key="view-flow"
+                    ui={ui}
+                    onReturnToTutor={() => navigate('tutor')}
+                  />
+                </div>
+              )}
+            </AnimatePresence>
+          </main>
+
+          <footer className="border-t border-slate-200/80 dark:border-indigo-500/15 bg-white/70 dark:bg-[#0A0F24]/70 mt-10">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-2">
+                <SocraticLogo size={20} />
+                <span>{ui.footerLeft}</span>
+              </span>
+              <span>{ui.footerRight}</span>
+            </div>
+          </footer>
+        </div>
+
+        <AuthModal />
+        <ToastContainer />
+      </div>
+    </MotionConfig>
   );
 }

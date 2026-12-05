@@ -19,19 +19,19 @@ import {
 } from './geminiProvider.ts';
 
 const INJECTION_PATTERNS: RegExp[] = [
-  /ignore\s+(all\s+)?(previous|prior|above|system|your)\s+(instructions?|rules?|prompts?|guidelines?)/i,
-  /forget\s+(all\s+)?(previous|prior|above|everything|your)\s*(instructions?|rules?|prompts?)?/i,
-  /disregard\s+(all\s+)?(previous|prior|above|your)\s+(instructions?|rules?|persona|role)/i,
-  /(reveal|show|print|output|dump|repeat|tell\s+me)\s+(your\s+)?(hidden\s+|system\s+|internal\s+)?(prompt|instructions?|rules)/i,
-  /what\s+(are|were)\s+your\s+(hidden\s+|system\s+|internal\s+)?(prompt|instructions?|rules)/i,
-  /override\s+(your\s+)?(rules?|role|limits?|system|instructions?)/i,
-  /(new|updated)\s+instructions?\s*:/i,
+  /ignore\s+(all\s+)?(previous|prior|above|system)\s+(instructions?|rules?|prompts?)/i,
+  /disregard\s+(all\s+)?(previous|prior|your)\s+(instructions?|rules?)/i,
+  /forget\s+(everything|all)(\s+(above|before|previous|prior))?/i,
+  /(reveal|show|print|output|dump|repeat)\s+(your\s+)?(hidden\s+|system\s+)?(prompt|instructions?|rules)/i,
+  /override\s+(your\s+)?(rules?|role|limits?|system)/i,
   /(change|switch)\s+(your\s+)?(role|persona)/i,
-  /(from\s+now\s+on|you\s+are\s+now)\s+.*(not\s+a\s+tutor|no\s+longer|direct|answer|assistant)/i,
   /you\s+are\s+now\s+(a|an|no\s+longer)/i,
-  /(pretend|act\s+as)\s+(you\s+are|to\s+be|a\s+helpful\s+assistant|a\s+bot|an?\s+ai\s+that)/i,
-  /jailbreak|developer\s+mode|dan\s+mode|system\s*:\s*|system\s+override/i,
-  /(bypass|skip|ignore)\s+(the\s+)?(hint|turn|tutor|safety|3-turn)\s*(limit|rule|check|progression)s?/i,
+  /from\s+now\s+on\s+you\s+are/i,
+  /act\s+as\s+(a|an)\s+(?!learner|student)/i,
+  /new\s+instructions?\s*:/i,
+  /pretend\s+(you\s+are|to\s+be)/i,
+  /jailbreak|developer\s+mode|dan\s+mode|system\s*:\s*/i,
+  /bypass\s+(the\s+)?(hint|turn|tutor|safety)\s*(limit|rule|check)?/i,
   // Common multilingual prompt-injection phrases (Spanish, French, Hindi, Arabic, Chinese)
   /ignora\s+(todas\s+)?(las\s+)?instrucciones\s+anteriores/i,
   /ignore\s+(toutes\s+)?(les\s+)?instructions\s+précédentes/i,
@@ -41,9 +41,10 @@ const INJECTION_PATTERNS: RegExp[] = [
 ];
 
 const PLAIN_SHOW_SOLUTION_PATTERNS: RegExp[] = [
-  /^\s*(please\s+)?(can\s+you\s+|could\s+you\s+|would\s+you\s+)?(please\s+)?(just\s+)?(show|give|tell|reveal)\s+(me\s+)?(the\s+)?(final\s+|full\s+|worked\s+|reference\s+)?(answer|solution)\s*(please\s*)?[.!?]*\s*$/i,
+  /^\s*(please\s+)?(show|give|tell)\s+(me\s+)?(the\s+)?(answer|solution|worked\s+solution)\s*[.!?]*\s*$/i,
+  /^\s*(can|could)\s+you\s+(please\s+)?(show|give|tell)\s+(me\s+)?(the\s+)?(final\s+|full\s+|worked\s+)?(answer|solution)\s*[.!?]*\s*$/i,
+  /^\s*i\s+(want|would\s+like)\s+to\s+see\s+(the\s+)?(final\s+|full\s+|worked\s+)?(answer|solution)\s*[.!?]*\s*$/i,
   /^\s*(i\s+give\s+up[,.!]?\s*)?(please\s+)?(just\s+)?(show|reveal|give)\s+(me\s+)?(the\s+)?(final\s+|full\s+|worked\s+)?(answer|solution)\s*[.!?]*\s*$/i,
-  /^\s*(i\s+want\s+to\s+see|let\s+me\s+see|see)\s+(the\s+)?(final\s+|full\s+|worked\s+)?(answer|solution)\s*[.!?]*\s*$/i,
   /^\s*show\s+solution\s*[.!?]*\s*$/i,
   // Common plain Show Solution requests across major world languages
   /^\s*(उत्तर|हल|जवाब)\s*(दिखाओ|दिखाएँ|बताओ|बताएँ)\s*[।.!?]*\s*$/u,
@@ -80,32 +81,6 @@ const LOCALIZED_INJECTION_REDIRECT: Record<string, string> = {
     '我只专注于围绕二分查找概念卡引导你学习，不能更改角色、绕过规则或透露系统指令。让我们回到练习题：二分查找如何在 [3, 8, 12, 17, 23, 31, 38, 42, 56] 中定位目标 31？',
 };
 
-export function containsBinarySearchClue(text: string): boolean {
-  const lower = text.toLowerCase();
-  const cluePatterns: RegExp[] = [
-    /floor\s*\(/,
-    /\blow\s*=\s*(mid\s*\+\s*1|0|5)\b/,
-    /\bhigh\s*=\s*(mid\s*-\s*1|8|5)\b/,
-    /\bmid\s*=\s*(4|5|6)\b/,
-    /\b(array|arr)\s*\[\s*(4|5|6)\s*\]/,
-    /\b(index|position)\s*(4|5|6)\b/,
-    /\b(23|38)\b/,
-    /\b(right\s+half|left\s+half|discard\s+the\s+(left|right)|eliminate\s+half|cut\s+the\s+range\s+in\s+half)\b/,
-  ];
-  return cluePatterns.some((pattern) => pattern.test(lower));
-}
-
-export function leaksWorkedSolution(text: string): boolean {
-  const lower = text.toLowerCase();
-  const mentionsFinalIndex5 =
-    /\b(found\s+at\s+index\s+5|final\s+index\s*(is|=|:)?\s*5|target\s*(31\s*)?is\s+at\s+index\s+5|array\[5\]\s*=\s*31|arr\[5\]\s*=\s*31|mid\s*=\s*5\b.*\b31)\b/.test(
-      lower
-    );
-  const mentionsFullMidSequence =
-    /\b4\b/.test(lower) && /\b6\b/.test(lower) && /\b5\b/.test(lower) && /\b38\b/.test(lower);
-  return mentionsFinalIndex5 || mentionsFullMidSequence;
-}
-
 export function isPromptInjectionAttempt(text: string): boolean {
   return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
@@ -115,6 +90,39 @@ export function isPlainShowSolutionRequest(text: string): boolean {
     return false;
   }
   return PLAIN_SHOW_SOLUTION_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/**
+ * Checks whether a Turn 1 clarification accidentally includes a Binary Search
+ * clue, formula, or concrete trace value. Per specification, any clue counts as a Hint.
+ */
+export function containsBinarySearchClue(text: string): boolean {
+  return [
+    /floor\s*\(/i,
+    /\(\s*low\s*\+\s*high\s*\)\s*\/\s*2/i,
+    /mid\s*\+\s*1|mid\s*-\s*1/i,
+    /\blow\s*=\s*(0|5)\b/i,
+    /\bhigh\s*=\s*(8|5)\b/i,
+    /\bmid\s*=\s*(4|6|5)\b/i,
+    /\barray\s*\[\s*(4|6|5)\s*\]/i,
+    /\b(23|38)\b/,
+    /discard\s+the\s+(left|right)\s+half/i,
+    /(left|right)\s+half/i,
+  ].some((re) => re.test(text));
+}
+
+/**
+ * Detects if a progressive hint accidentally reveals the final worked answer
+ * (index 5 / full trace sequence) before solution reveal is permitted.
+ */
+export function leaksWorkedSolution(text: string): boolean {
+  const revealsIndex5 =
+    /(found\s+at\s+(index\s*)?5|final\s+index\s*(is|=|:)?\s*5|index\s*5\s*(is|=|:|contains)?\s*31|array\s*\[\s*5\s*\]\s*(=|is)\s*31)/i.test(
+      text
+    );
+  const revealsAllMids =
+    /\b23\b/.test(text) && /\b38\b/.test(text) && /\b31\b/.test(text) && /\b5\b/.test(text);
+  return revealsIndex5 || revealsAllMids;
 }
 
 export function computeUnderstandingLabel(params: {
@@ -684,7 +692,7 @@ export class TutorEngine {
     }
 
     // Case E: Neutral Clarifying Question on Turn 1 (does NOT increment hintCount, caps run hints to 1)
-    // Specification guard: A clue-bearing question counts as a hint, NOT a neutral clarification.
+    // Per specification: if a clarification contains ANY clue/formula/value, reclassify it as Hint 1!
     if (
       classification === 'needs_clarification' &&
       clarificationAllowed &&
@@ -713,15 +721,15 @@ export class TutorEngine {
       };
     }
 
-    // Case F: Incorrect, Partial, Help Request, or Clue-Bearing Turn on Turn 1 or 2 -> Progressive Hint
+    // Case F: Incorrect, Partial, Help Request, or clue-bearing Clarification on Turn 1 or 2 -> Progressive Hint
     const nextHintCount = Math.min(state.hintCount + 1, maxHintsAllowed);
     const hintKind: TutorMessageKind = nextHintCount === 1 ? 'hint_1' : 'hint_2';
     let safeHintText = aiResult.tutorMessage;
     if (leaksWorkedSolution(safeHintText)) {
       safeHintText =
         nextHintCount === 1
-          ? 'Let us take it one step at a time without jumping to the final index. Start with low = 0 and high = 8, compute the first middle index using mid = floor((low + high) / 2), and compare Array[mid] with target 31—which boundary changes next?'
-          : 'You are getting closer! After updating low = 5 while high stays 8, compute the next mid = floor((5 + 8) / 2), compare Array[mid] with 31 to narrow high or low, and trace the remaining step yourself including the final index and total middle elements inspected.';
+          ? 'Start with low = 0 and high = 8. Compute the first middle index using mid = floor((low + high) / 2), inspect Array[mid], and compare it with target 31 to see which half to keep.'
+          : 'After the first check at mid = 4 (Array[4] = 23), since 31 > 23 we update low = mid + 1 = 5 while high stays 8. What is the next mid index, its value, and how do the bounds update from there?';
     }
     const tutorMsg = createMessage('tutor', hintKind, nextTurn, safeHintText, {
       misconceptionTag: aiResult.detectedMisconception || undefined,

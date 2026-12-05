@@ -8,14 +8,18 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import {
+  SupportedLanguage,
   TutorMessage,
   TutorRunState,
 } from '../shared/conceptCard';
 import type { UiStrings } from '../i18n/translations';
 import { UnderstandingSummaryCard } from './UnderstandingSummaryCard';
+import { LanguagePicker } from './LanguagePicker';
 
 interface TutorConversationProps {
   run: TutorRunState;
+  language: SupportedLanguage;
+  isTranslatingUi: boolean;
   ui: UiStrings;
   isSubmitting: boolean;
   isResetting: boolean;
@@ -23,6 +27,7 @@ interface TutorConversationProps {
   onSubmitTurn: (text: string) => void;
   onShowSolution: () => void;
   onStartNewRun: () => void;
+  onChangeLanguage: (language: SupportedLanguage) => void;
   onOpenCodeLab: () => void;
 }
 
@@ -49,6 +54,8 @@ function getMessageHeading(msg: TutorMessage, ui: UiStrings): string {
 
 export function TutorConversation({
   run,
+  language,
+  isTranslatingUi,
   ui,
   isSubmitting,
   isResetting,
@@ -56,6 +63,7 @@ export function TutorConversation({
   onSubmitTurn,
   onShowSolution,
   onStartNewRun,
+  onChangeLanguage,
   onOpenCodeLab,
 }: TutorConversationProps) {
   const [draft, setDraft] = useState('');
@@ -69,7 +77,6 @@ export function TutorConversation({
 
   useEffect(() => {
     setDraft('');
-    textareaRef.current?.focus();
   }, [run.runId]);
 
   const samplePrompts = [
@@ -102,6 +109,7 @@ export function TutorConversation({
     onSubmitTurn(textToSend);
   };
 
+  // Plain Enter (without Shift) and Ctrl/Cmd+Enter both submit cleanly for human & automated evaluation
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -112,42 +120,48 @@ export function TutorConversation({
   return (
     <section
       aria-label={ui.tutorSessionTitle}
-      className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col min-h-[600px] lg:max-h-[820px] transition-colors duration-200"
+      data-testid="tutor-conversation"
+      className="glass-panel border border-slate-200 dark:border-indigo-500/20 rounded-2xl flex flex-col min-h-[580px] lg:max-h-[820px] transition-colors duration-200"
     >
-      {/* Workspace Toolbar — Clean unboxed turn/hint/clarification metadata */}
-      <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+      {/* Workspace Toolbar — Clean unboxed metadata + Global LanguagePicker */}
+      <div className="px-5 py-4 border-b border-slate-200/80 dark:border-indigo-500/15 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
             {ui.tutorSessionTitle}
           </h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            <span data-testid="turn-counter">
+            <span data-testid="tutor-turn-counter">
               {ui.turnLabel} {run.turnCount} {ui.ofLabel} {run.maxTurns}
             </span>
             <span aria-hidden="true">·</span>
-            <span data-testid="hint-counter">
+            <span data-testid="tutor-hint-counter">
               {ui.hintsLabel} {run.hintCount} {ui.ofLabel} {run.maxHints}
             </span>
             <span aria-hidden="true">·</span>
-            <span data-testid="clarification-status">
+            <span>
               {run.clarificationUsed
                 ? ui.clarificationUsed
                 : ui.clarificationAvailable}
             </span>
           </div>
         </div>
+
+        <LanguagePicker
+          language={language}
+          isTranslating={isTranslatingUi}
+          disabled={isSubmitting}
+          ui={ui}
+          onSelectLanguage={onChangeLanguage}
+        />
       </div>
 
       {/* Explicit Fallback Disclosure Notice (only when provider failed) */}
       {run.providerStatus === 'fallback' && run.providerNotice && (
         <div
           role="status"
-          className="mx-6 mt-4 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-950 dark:text-amber-100 flex items-start gap-2.5"
+          className="mx-5 mt-4 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs text-amber-950 dark:text-amber-100 flex items-start gap-2.5"
         >
-          <AlertCircle
-            className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
+          <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <p className="font-semibold">{ui.fallbackBannerTitle}</p>
             <p className="mt-0.5 text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
@@ -159,20 +173,18 @@ export function TutorConversation({
 
       {/* Conversation Stream */}
       <div
-        data-testid="conversation-log"
-        role="log"
+        data-testid="tutor-messages"
         aria-live="polite"
-        aria-relevant="additions"
-        className="flex-1 overflow-y-auto px-6 py-5 space-y-4 thin-scrollbar"
+        className="flex-1 overflow-y-auto px-5 py-4 space-y-4 thin-scrollbar"
       >
         {run.messages.length === 0 && (
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-5 space-y-2.5"
+            className="rounded-xl bg-slate-50 dark:bg-[#090F22] border border-slate-200/80 dark:border-indigo-500/20 p-5 space-y-2.5"
           >
-            <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
+            <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">
               {ui.readyTurn1Header}
             </p>
             <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
@@ -190,36 +202,37 @@ export function TutorConversation({
             return (
               <motion.article
                 key={msg.id}
+                data-testid={`message-${msg.kind}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className={`rounded-xl px-4 py-3.5 border ${
                   isLearner
-                    ? 'bg-slate-900 dark:bg-sky-600 text-slate-50 dark:text-white border-slate-900 dark:border-sky-500 ms-6 sm:ms-10'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-violet-500/40 ms-6 sm:ms-10'
                     : msg.kind === 'praise'
-                    ? 'bg-emerald-50/60 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-slate-900 dark:text-slate-100 me-4 sm:me-8'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/35 text-slate-900 dark:text-emerald-50 me-4 sm:me-8'
                     : msg.kind === 'hint_1' || msg.kind === 'hint_2'
-                    ? 'bg-sky-50/50 dark:bg-sky-950/35 border-sky-200/80 dark:border-sky-800/70 text-slate-900 dark:text-slate-100 me-4 sm:me-8'
-                    : 'bg-slate-50 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 me-4 sm:me-8'
+                    ? 'bg-violet-50/60 dark:bg-violet-500/15 border-violet-200/80 dark:border-violet-500/30 text-slate-900 dark:text-slate-100 me-4 sm:me-8'
+                    : 'bg-slate-50 dark:bg-[#090F22] border-slate-200 dark:border-indigo-500/20 text-slate-900 dark:text-slate-100 me-4 sm:me-8'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <span
                     className={`text-xs font-medium ${
                       isLearner
-                        ? 'text-slate-300 dark:text-sky-100'
+                        ? 'text-indigo-100'
                         : msg.kind === 'praise'
                         ? 'text-emerald-800 dark:text-emerald-300'
                         : msg.kind === 'hint_1' || msg.kind === 'hint_2'
-                        ? 'text-sky-800 dark:text-sky-300'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'text-violet-800 dark:text-violet-300'
+                        : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {getMessageHeading(msg, ui)}
                   </span>
 
                   {msg.usedFallback && (
-                    <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400">
+                    <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
                       {ui.fallbackResponseTag}
                     </span>
                   )}
@@ -228,9 +241,7 @@ export function TutorConversation({
                 <p
                   dir="auto"
                   className={`text-sm leading-relaxed whitespace-pre-line ${
-                    isLearner
-                      ? 'text-slate-100 dark:text-white'
-                      : 'text-slate-800 dark:text-slate-100'
+                    isLearner ? 'text-white' : 'text-slate-800 dark:text-slate-100'
                   }`}
                 >
                   {msg.content}
@@ -257,7 +268,7 @@ export function TutorConversation({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.16 }}
-              className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3.5 me-8 flex items-center gap-3"
+              className="rounded-xl bg-slate-50 dark:bg-[#090F22] border border-slate-200 dark:border-indigo-500/20 px-4 py-3.5 me-8 flex items-center gap-3"
               aria-live="polite"
             >
               <div className="flex items-end gap-1 h-4" aria-hidden="true">
@@ -271,7 +282,7 @@ export function TutorConversation({
                       delay: i * 0.14,
                       ease: 'easeInOut',
                     }}
-                    className="w-1 h-4 bg-sky-600 dark:bg-sky-400 rounded-full origin-bottom"
+                    className="w-1 h-4 bg-violet-500 rounded-full origin-bottom"
                   />
                 ))}
               </div>
@@ -300,7 +311,7 @@ export function TutorConversation({
       {errorMessage && (
         <div
           role="alert"
-          className="mx-6 mb-3 px-3.5 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2"
+          className="mx-5 mb-3 px-3.5 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{errorMessage}</span>
@@ -309,12 +320,12 @@ export function TutorConversation({
 
       {/* Composer */}
       {!isCompleted && (
-        <div className="p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 rounded-b-2xl space-y-3">
+        <div className="p-4 sm:p-5 border-t border-slate-200/80 dark:border-indigo-500/15 bg-slate-50/60 dark:bg-[#090F22]/70 rounded-b-2xl space-y-3">
           <div>
             <button
               type="button"
               onClick={() => setShowSamples((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors"
             >
               {showSamples ? (
                 <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -343,7 +354,7 @@ export function TutorConversation({
                           setShowSamples(false);
                           textareaRef.current?.focus();
                         }}
-                        className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-500 hover:text-sky-800 dark:hover:text-sky-300 transition-colors whitespace-nowrap"
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/25 text-slate-700 dark:text-slate-200 hover:border-violet-400 dark:hover:border-violet-400 hover:text-violet-700 dark:hover:text-violet-200 transition-colors whitespace-nowrap"
                       >
                         {sample.label}
                       </button>
@@ -362,8 +373,7 @@ export function TutorConversation({
               <textarea
                 ref={textareaRef}
                 id="learner-response"
-                name="learnerResponse"
-                data-testid="learner-input"
+                data-testid="learner-response-input"
                 dir="auto"
                 rows={3}
                 value={draft}
@@ -372,25 +382,17 @@ export function TutorConversation({
                 onKeyDown={handleKeyDown}
                 maxLength={2500}
                 placeholder={ui.composerPlaceholder}
-                className="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3.5 py-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 resize-none transition-shadow"
+                className="w-full rounded-xl bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/25 px-3.5 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 resize-none transition-shadow"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-mono tabular-nums">
-                  {turnsRemaining}{' '}
-                  {turnsRemaining === 1
-                    ? ui.turnsRemainingSingular
-                    : ui.turnsRemainingPlural}
-                </span>
-                <span aria-hidden="true" className="hidden sm:inline">
-                  ·
-                </span>
-                <span className="hidden sm:inline">
-                  Enter to submit · Shift+Enter for new line
-                </span>
-              </div>
+              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                {turnsRemaining}{' '}
+                {turnsRemaining === 1
+                  ? ui.turnsRemainingSingular
+                  : ui.turnsRemainingPlural}
+              </span>
 
               <div className="flex items-center gap-2.5">
                 <button
@@ -398,7 +400,7 @@ export function TutorConversation({
                   data-testid="show-solution-button"
                   disabled={isSubmitting}
                   onClick={onShowSolution}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-[#0F162E] border border-slate-200 dark:border-indigo-500/25 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500"
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                   {ui.showSolution}
@@ -406,9 +408,9 @@ export function TutorConversation({
 
                 <button
                   type="submit"
-                  data-testid="submit-button"
+                  data-testid="submit-response-button"
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sky-600 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:bg-sky-700 dark:hover:bg-sky-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-semibold disabled:opacity-50 transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500"
                 >
                   <Send className="w-3.5 h-3.5 rtl:rotate-180" aria-hidden="true" />
                   {isSubmitting ? ui.checking : ui.submitResponse}

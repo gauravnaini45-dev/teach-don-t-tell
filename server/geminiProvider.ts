@@ -268,6 +268,7 @@ export class GeminiTutorProvider implements AiEvaluator {
     }
     return new GoogleGenAI({
       apiKey,
+      ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',

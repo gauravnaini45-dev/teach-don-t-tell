@@ -13,6 +13,21 @@ import {
 } from '../src/i18n/translations.ts';
 import { GeminiTutorProvider } from './geminiProvider.ts';
 import { TutorEngine } from './tutorEngine.ts';
+import {
+  askWhiteboardStep,
+  evaluateAdaptiveQuiz,
+  evaluateTeachBack,
+  generateAdaptiveQuiz,
+  generateWhiteboardLesson,
+  runOpenSocraticTurn,
+  synthesizeSpeechBase64,
+  transcribeAudioBase64,
+  type LearnerMemoryContext,
+  type OpenSocraticMessage,
+  type QuizAnswerSubmission,
+  type QuizDifficulty,
+  type WhiteboardStep,
+} from './platformAi.ts';
 
 const MAX_MESSAGE_LENGTH = 2500;
 const MAX_STATE_TOKEN_LENGTH = 65536;
@@ -126,6 +141,50 @@ export function attachSignedToken(state: TutorRunState): TutorRunState {
   };
 }
 
+function sanitizeHistory(raw: unknown): OpenSocraticMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OpenSocraticMessage[] = [];
+  for (const item of raw.slice(-12)) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      'role' in item &&
+      'content' in item &&
+      (item.role === 'learner' || item.role === 'tutor') &&
+      typeof item.content === 'string'
+    ) {
+      out.push({
+        role: item.role,
+        content: item.content.slice(0, 1800),
+      });
+    }
+  }
+  return out;
+}
+
+function sanitizeMemory(raw: unknown): LearnerMemoryContext | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  return {
+    learningGoal:
+      typeof obj.learningGoal === 'string' ? obj.learningGoal.slice(0, 240) : undefined,
+    weakTopics: Array.isArray(obj.weakTopics)
+      ? obj.weakTopics.filter((x): x is string => typeof x === 'string').slice(0, 8)
+      : undefined,
+    activeMisconceptions: Array.isArray(obj.activeMisconceptions)
+      ? obj.activeMisconceptions
+          .filter((x): x is string => typeof x === 'string')
+          .slice(0, 8)
+      : undefined,
+    level:
+      obj.level === 'beginner' ||
+      obj.level === 'intermediate' ||
+      obj.level === 'advanced'
+        ? obj.level
+        : undefined,
+  };
+}
+
 export interface CreateApiAppOptions {
   mountRootFallback?: boolean;
 }
@@ -224,11 +283,43 @@ export function createApiRouter(): Router {
     next();
   });
 
+  // Dedicated larger body limit solely for audio transcription uploads
+  router.post(
+    '/voice/transcribe',
+    express.json({ limit: '6mb' }),
+    async (req, res) => {
+      const audioBase64 = req.body?.audioBase64;
+      const mimeType =
+        typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'audio/webm';
+      const language = sanitizeLanguage(req.body?.language);
+
+      if (typeof audioBase64 !== 'string' || audioBase64.length < 32) {
+        res.status(400).json({ error: 'Audio recording payload is empty or invalid.' });
+        return;
+      }
+
+      try {
+        const result = await transcribeAudioBase64({
+          audioBase64,
+          mimeType,
+          language,
+        });
+        res.json(result);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to transcribe audio.';
+        res.status(503).json({ error: message });
+      }
+    }
+  );
+
+  router.use(express.json({ limit: '64kb' }));
+
   router.get('/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  // On-demand UI translation endpoint for multilingual support
+  // On-demand UI translation endpoint so ANY world language gets a full native UI
   router.post('/translate-ui', async (req, res) => {
     const language = sanitizeLanguage(req.body?.language);
     if (language === 'English' || language === AUTO_LANGUAGE) {
@@ -269,7 +360,7 @@ export function createApiRouter(): Router {
     }
   });
 
-  // Create a fresh ephemeral tutoring run (no login, no personal data stored)
+  // Create a fresh Binary Search tutoring run (no login, no personal data stored)
   router.post('/runs', (req, res) => {
     pruneSessions();
     const language = sanitizeLanguage(req.body?.language);
@@ -280,8 +371,7 @@ export function createApiRouter(): Router {
 
   // Get run state
   router.get('/runs/:runId', (req, res) => {
-    const headerToken = req.headers['x-run-token'];
-    const current = resolveRun(req.params.runId, headerToken);
+    const current = resolveRun(req.params.runId, req.headers['x-run-token']);
     if (!current) {
       res.status(404).json({ error: 'Run session not found. Please start a new run.' });
       return;
@@ -372,6 +462,191 @@ export function createApiRouter(): Router {
     }
   });
 
+  // --- Platform AI Endpoints (Open Socratic Tutor, Teach-Back, Adaptive Quiz, Whiteboard, Voice TTS) ---
+
+  router.post('/platform/socratic', async (req, res) => {
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    const message =
+      typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    if (!topic || !message) {
+      res.status(400).json({ error: 'Both "topic" and "message" are required.' });
+      return;
+    }
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      res.status(400).json({ error: 'Message exceeds maximum allowed length.' });
+      return;
+    }
+
+    const rawHint = Number(req.body?.requestedHintLevel || 0);
+    const requestedHintLevel: 0 | 1 | 2 | 3 =
+      rawHint === 1 || rawHint === 2 || rawHint === 3 ? rawHint : 0;
+
+    try {
+      const result = await runOpenSocraticTurn({
+        topic,
+        message,
+        history: sanitizeHistory(req.body?.history),
+        requestedHintLevel,
+        requestFullExplanation: Boolean(req.body?.requestFullExplanation),
+        language: sanitizeLanguage(req.body?.language),
+        memory: sanitizeMemory(req.body?.memory),
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Socratic tutor request failed.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/platform/teach-back', async (req, res) => {
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    const explanation =
+      typeof req.body?.explanation === 'string' ? req.body.explanation.trim() : '';
+    if (!topic || !explanation) {
+      res.status(400).json({ error: 'Please provide both a topic and your explanation.' });
+      return;
+    }
+    if (explanation.length > MAX_MESSAGE_LENGTH) {
+      res.status(400).json({ error: 'Explanation exceeds maximum length.' });
+      return;
+    }
+
+    try {
+      const result = await evaluateTeachBack({
+        topic,
+        explanation,
+        followUpHistory: sanitizeHistory(req.body?.followUpHistory),
+        language: sanitizeLanguage(req.body?.language),
+        memory: sanitizeMemory(req.body?.memory),
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Teach-Back evaluation failed.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/platform/quiz/generate', async (req, res) => {
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    if (!topic) {
+      res.status(400).json({ error: 'Please choose a topic for the quiz.' });
+      return;
+    }
+    const rawDiff = req.body?.difficulty;
+    const difficulty: QuizDifficulty =
+      rawDiff === 'intermediate' || rawDiff === 'advanced' ? rawDiff : 'beginner';
+    const questionCount = Number(req.body?.questionCount || 4);
+
+    try {
+      const result = await generateAdaptiveQuiz({
+        topic,
+        difficulty,
+        questionCount,
+        language: sanitizeLanguage(req.body?.language),
+        memory: sanitizeMemory(req.body?.memory),
+      });
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Quiz generation failed.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/platform/quiz/evaluate', (req, res) => {
+    const quizId = typeof req.body?.quizId === 'string' ? req.body.quizId.trim() : '';
+    const quizToken =
+      typeof req.body?.quizToken === 'string' ? req.body.quizToken : undefined;
+    const rawAnswers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    if (!quizId) {
+      res.status(400).json({ error: 'quizId is required.' });
+      return;
+    }
+
+    const answers: QuizAnswerSubmission[] = rawAnswers
+      .filter(
+        (a: unknown): a is QuizAnswerSubmission =>
+          Boolean(
+            a &&
+              typeof a === 'object' &&
+              'questionId' in a &&
+              'selectedIndex' in a &&
+              typeof (a as QuizAnswerSubmission).questionId === 'string' &&
+              typeof (a as QuizAnswerSubmission).selectedIndex === 'number'
+          )
+      )
+      .slice(0, 20);
+
+    const report = evaluateAdaptiveQuiz({ quizId, quizToken, answers });
+    if (!report) {
+      res.status(404).json({
+        error: 'Quiz session expired or already graded. Generate a fresh quiz to try again.',
+      });
+      return;
+    }
+    res.json(report);
+  });
+
+  router.post('/platform/whiteboard/generate', async (req, res) => {
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    if (!topic) {
+      res.status(400).json({ error: 'Please provide a topic for the AI Whiteboard.' });
+      return;
+    }
+    const level =
+      typeof req.body?.level === 'string' ? req.body.level.slice(0, 30) : 'intermediate';
+    try {
+      const lesson = await generateWhiteboardLesson({
+        topic,
+        language: sanitizeLanguage(req.body?.language),
+        level,
+      });
+      res.json(lesson);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Whiteboard generation failed.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/platform/whiteboard/ask-step', async (req, res) => {
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    const question =
+      typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    const step = req.body?.step as WhiteboardStep | undefined;
+    if (!topic || !question || !step || typeof step.title !== 'string') {
+      res.status(400).json({ error: 'Topic, step details, and question are required.' });
+      return;
+    }
+    try {
+      const reply = await askWhiteboardStep({
+        topic,
+        step,
+        question,
+        language: sanitizeLanguage(req.body?.language),
+      });
+      res.json(reply);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not answer step question.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  router.post('/voice/speak', async (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const voiceName =
+      typeof req.body?.voiceName === 'string' ? req.body.voiceName.slice(0, 30) : 'Kore';
+    if (!text) {
+      res.status(400).json({ error: 'Text is required for speech synthesis.' });
+      return;
+    }
+    try {
+      const audio = await synthesizeSpeechBase64({ text, voiceName });
+      res.json(audio);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Voice synthesis unavailable.';
+      res.status(503).json({ error: msg });
+    }
+  });
+
   return router;
 }
 
@@ -384,8 +659,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
-
-  app.use(express.json({ limit: '64kb' }));
 
   const apiRouter = createApiRouter();
   app.use('/api', apiRouter);
